@@ -171,6 +171,9 @@ jobs:
           [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
           echo "USER_LLVM_BIN=$USER_LLVM_BIN"
           bash ./sheng-build setup-toolchain
+          # Linux ld64.lld cannot handle arm64e authenticated-pointer relocations; build userspace dylibs as arm64
+          sed -i 's/arm64e-apple-macos27.0/arm64-apple-macos27.0/g' "$WORKDIR/bin/darwin-cc" "$WORKDIR/bin/darwin-cxx"
+          grep -n 'target' "$WORKDIR/bin/darwin-cc" "$WORKDIR/bin/darwin-cxx" | head -5
 
       - name: Save toolchain cache
         if: always() && steps.tc-cache.outputs.cache-hit != 'true'
