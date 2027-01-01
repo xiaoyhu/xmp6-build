@@ -329,10 +329,17 @@ jobs:
           DST="$WORKDIR/src/UniXNU/.cache/gpu-reference/metal2vulkan"
           rm -rf "$DST"
           mkdir -p "$(dirname "$DST")"
-          git clone -q --filter=blob:none --no-checkout https://github.com/steelbrain/metal2vulkan.git "$DST" || true
+          read REPO PIN <<<"$(python3 - "$WORKDIR/src/UniXNU/scripts/data/gpu-metal-vulkan-inputs.json" <<'PY2'
+          import json, sys
+          d = json.load(open(sys.argv[1]))["translator"]
+          print(d["repository"], d["commit"])
+          PY2
+          )"
+          echo "translator repo=$REPO pin=$PIN"
+          git clone -q --filter=blob:none --no-checkout "$REPO.git" "$DST" || git clone -q --filter=blob:none --no-checkout "$REPO" "$DST" || true
           cd "$DST"
-          git fetch -q origin 963f0e64f103d2e682cd0cc454a8fe50f52c8cbb || true
-          git checkout -q 963f0e64f103d2e682cd0cc454a8fe50f52c8cbb || git checkout -q FETCH_HEAD
+          git fetch -q origin "$PIN" || true
+          git checkout -q "$PIN" || git checkout -q FETCH_HEAD
           echo "translator HEAD: $(git rev-parse HEAD)"
           test -f crates/metal2vulkan/Cargo.toml
           mkdir -p "$WORKDIR/src/UniXNU/build"
