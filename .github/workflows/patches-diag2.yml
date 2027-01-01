@@ -1,0 +1,63 @@
+name: patches diag2
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup config
+        run: |
+          python3 -m pip install --break-system-packages --quiet tomli-w 2>/dev/null || true
+          bash ./sheng-build config init --random-identity --ram-gb 12 --storage-mode dualboot \
+            --macos-first-lba 30452480 --macos-last-lba 64006911 --data-gib 108 --force
+          bash ./sheng-build config resolve >/dev/null
+      - name: Patch chain on latest_tested_ref
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, subprocess, sys, traceback
+          sys.path.insert(0, os.getcwd())
+          from tooling.config.resolve_profile import resolve_profile
+          from tooling.linux.patch_unixnu_linux import patch_unixnu_core, patch_sheng_board
+          import tooling.firmware.apply_uefi_patches as mp
+
+          base = pathlib.Path("/tmp/latest")
+          core, dev, uefi = base / "UniXNU", base / "UniXNU-sheng", base / "uefi-sheng"
+          def fetch(url, sha, dst, extra=()):
+              dst.mkdir(parents=True, exist_ok=True)
+              subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True)
+              subprocess.run(["git", "-C", str(dst), "remote", "add", "origin", url], check=True)
+              subprocess.run(["git", "-C", str(dst), "fetch", "-q", "--depth", "1", "origin", sha], check=True)
+              subprocess.run(["git", "-C", str(dst), "checkout", "-q", "FETCH_HEAD"], check=True)
+              for sub in extra:
+                  subprocess.run(["git", "-C", str(dst), "submodule", "update", "--init", "--depth", "1", sub], check=True)
+          fetch("https://github.com/UniXNU/UniXNU.git", "f383c9fad229bee0e9b2161fd05c6eaf78bc858e", core, extra=("drivers/DarwinBoot", "drivers/AdrenoMetal", "kits/VerifiedRoot"))
+          fetch("https://github.com/mccding/UniXNU-sheng.git", "1dea4c6533b7d178e31292dac2dd1970ceebf487", dev)
+          fetch("https://github.com/UniXNU/uefi-sheng.git", "e0dcc1144a02979a356271fa620bddb945475460", uefi)
+          res = resolve_profile()
+          for label, fn in (("patch_unixnu_core", lambda: patch_unixnu_core(core)),
+                            ("patch_sheng_board", lambda: patch_sheng_board(dev, res, core_dir=core))):
+              try:
+                  fn(); print("OK", label)
+              except Exception as e:
+                  print("FAIL", label, type(e).__name__, str(e)[:400])
+          mism = []
+          def fake_replace(path, old, new, label):
+              text = path.read_text(encoding="utf-8")
+              if new in text: return
+              c = text.count(old)
+              if c != 1: mism.append((str(path).replace(str(base), ""), label, c)); return
+              path.write_text(text.replace(old, new, 1))
+          mp._replace_once_idempotent = fake_replace
+          try:
+              mp.apply_uefi_patches(core, uefi, res); print("apply_uefi_patches done")
+          except Exception as e:
+              print("UEFI EXC", type(e).__name__, str(e)[:300])
+          print("UEFI mismatches", len(mism))
+          for m in mism: print("  MISS", m)
+          PY
