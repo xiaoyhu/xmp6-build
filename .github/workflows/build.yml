@@ -27,6 +27,10 @@ on:
         description: optional run id whose rootfs-zst artifact should be reused (skips rootfs build)
         default: ''
         type: string
+      skip_rootfs:
+        description: '1 = do not restore rootfs cache (GPU-only retry)'
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -197,6 +201,7 @@ jobs:
 
       - name: Apply board patches (identity / kernel args / LBA)
         run: |
+          cp -f tools/macho-self-bind-weak-imports.py "$HOME/unixnu-sheng-build/src/UniXNU/scripts/macho-self-bind-weak-imports.py"
           python3 - <<'PY'
           import os, pathlib, sys
           sys.path.insert(0, os.getcwd())
@@ -291,7 +296,7 @@ jobs:
           PY
 
       - name: Download rootfs-zst artifact
-        if: inputs.rootfs_run_id != ''
+        if: inputs.rootfs_run_id != '' && inputs.skip_rootfs != '1'
         uses: actions/download-artifact@v4
         with:
           name: rootfs-zst
@@ -301,7 +306,7 @@ jobs:
           run-id: ${{ inputs.rootfs_run_id }}
 
       - name: Decompress cached rootfs image
-        if: inputs.rootfs_run_id != ''
+        if: inputs.rootfs_run_id != '' && inputs.skip_rootfs != '1'
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           WORK="$WORKDIR/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
