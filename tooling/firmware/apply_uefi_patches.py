@@ -287,13 +287,15 @@ def apply_uefi_patches(unixnu_core: Path, uefi_sheng: Path, resolved: dict) -> N
                 "sheng.dsc ShengCoverKeyboardDxe",
             )
         if fw["silent_dxe"]:
-            _replace_once_idempotent(
-                dsc,
-                "  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferDelay|0",
-                "  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferDelay|0\n\n"
-                "  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x00000000",
-                "sheng.dsc silent DXE",
-            )
+            import re as _re
+            dsc_text = dsc.read_text(encoding="utf-8")
+            if "gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x00000000" not in dsc_text:
+                m = _re.search(r"^([ \t]*gSiliciumPkgTokenSpaceGuid\.PcdFrameBufferDelay\|[^\r\n]*)$", dsc_text, _re.M)
+                if m:
+                    dsc_text = dsc_text[:m.end()] + "\n\n  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x00000000" + dsc_text[m.end():]
+                    write_text_lf(dsc, dsc_text)
+                else:
+                    print("NOTE: sheng.dsc PcdFrameBufferDelay line not found; skipping silent DXE PCD injection")
 
     if dxe_inc.is_file():
         _replace_once_idempotent(
