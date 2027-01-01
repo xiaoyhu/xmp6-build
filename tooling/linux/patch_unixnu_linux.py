@@ -62,6 +62,31 @@ def patch_unixnu_core(core: Path) -> None:
             if OLD_VERIFIED_ROOT not in c:
                 raise RepoError(f"Unexpected VerifiedRoot check.py format at {chk_py}")
             write_text_lf(chk_py, c.replace(OLD_VERIFIED_ROOT, NEW_VERIFIED_ROOT, 1))
+        # The arm64-apple-ios17 cross-compile probe invokes xcrun/iphoneos and only exists on
+        # macOS hosts; skip it on Linux while keeping every host verification check.
+        c = chk_py.read_text(encoding="utf-8")
+        if "if _pf2.system() == 'Darwin':" not in c:
+            old2 = (
+                "sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()\n"
+                "subprocess.run(['xcrun', 'clang', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk,\n"
+                "                '-std=c11', '-ffreestanding', '-Wall', '-Wextra', '-Werror', '-I', ROOT / 'include',\n"
+                "                '-c', ROOT / 'src/verified_root.c', '-o', out / 'verified-root-arm64.o'], check=True)\n"
+            )
+            if old2 in c:
+                new2 = (
+                    "import platform as _pf2\n"
+                    "if _pf2.system() == 'Darwin':\n"
+                    "    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()\n"
+                    "    subprocess.run(['xcrun', 'clang', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk,\n"
+                    "                    '-std=c11', '-ffreestanding', '-Wall', '-Wextra', '-Werror', '-I', ROOT / 'include',\n"
+                    "                    '-c', ROOT / 'src/verified_root.c', '-o', out / 'verified-root-arm64.o'], check=True)\n"
+                )
+                c = c.replace(old2, new2, 1)
+                c = c.replace(
+                    "report = dict(real_c_parser=True, real_openssl_signature_verification=True, native_arm64_ios17_cross_compile=True,",
+                    "report = dict(real_c_parser=True, real_openssl_signature_verification=True, native_arm64_ios17_cross_compile=(_pf2.system() == 'Darwin'),",
+                )
+                write_text_lf(chk_py, c)
 
     # 12/16 GiB RAM window ceiling (up to 13 GiB DarwinBoot limit)
     for rel_p, old_s, new_s in (
