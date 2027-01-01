@@ -311,6 +311,7 @@ jobs:
           git checkout -q 963f0e64f103d2e682cd0cc454a8fe50f52c8cbb || git checkout -q FETCH_HEAD
           echo "translator HEAD: $(git rev-parse HEAD)"
           test -f crates/metal2vulkan/Cargo.toml
+          mkdir -p "$WORKDIR/src/UniXNU/build"
 
       - name: Download rootfs-zst artifact
         if: inputs.rootfs_run_id != '' && inputs.skip_rootfs != '1'
