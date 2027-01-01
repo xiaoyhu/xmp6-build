@@ -383,13 +383,14 @@ jobs:
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
           export CC_arm64e_apple_darwin="$WORKDIR/bin/darwin-cc-arm64e"
           export AR_arm64e_apple_darwin="$USER_LLVM_BIN/llvm-ar"
           export CARGO_TARGET_ARM64E_APPLE_DARWIN_LINKER="$WORKDIR/bin/darwin-cc-arm64e"
           export CRATE_CC_NO_DEFAULTS=1
-          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
-          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
-          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
+          test -x "$USER_LLVM_BIN/llvm-ar" || echo "WARN no llvm-ar at $USER_LLVM_BIN"
           if [ ! -x "$WORKDIR/bin/ld64.lld" ] || ! "$WORKDIR/bin/ld64.lld" --version >/dev/null 2>&1; then
             cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
             if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
