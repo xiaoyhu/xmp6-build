@@ -66,8 +66,8 @@ jobs:
           req=urllib.request.Request("https://api.github.com/repos/blacktop/ipsw/releases/latest",headers={"User-Agent":"x","Authorization":"Bearer ${{ github.token }}"})
           d=json.load(urllib.request.urlopen(req,timeout=60))
           for a in d["assets"]:
-              n=a["name"].lower()
-              if ("linux" in n) and ("amd64" in n or "x86_64" in n):
+              n=a["name"]
+              if n.startswith("ipsw_") and "linux_x86_64" in n and n.endswith(".tar.gz") and "sbom" not in n:
                   print(a["browser_download_url"]); break
           PY
           cat /tmp/ipsw_asset.txt
