@@ -237,19 +237,23 @@ def apply_uefi_patches(unixnu_core: Path, uefi_sheng: Path, resolved: dict) -> N
 
     if darwinboot_c.is_file():
         db = darwinboot_c.read_text(encoding="utf-8")
-        if "HasBootArgToken (" not in db and "STATIC\nEFI_STATUS\nEFIAPI\nBoot (" in db:
+        verbose_old = '  Verbose = (AsciiStrStr (CommandLine, "-v") != NULL) || (AsciiStrStr (CommandLine, "vc-text=1") != NULL);'
+        if verbose_old in db:
+            if "HasBootArgToken (" not in db and "STATIC\nEFI_STATUS\nEFIAPI\nBoot (" in db:
+                _replace_once_idempotent(
+                    darwinboot_c,
+                    "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
+                    HAS_BOOT_ARG_HELPER + "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
+                    "DarwinBoot HasBootArgToken",
+                )
             _replace_once_idempotent(
                 darwinboot_c,
-                "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
-                HAS_BOOT_ARG_HELPER + "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
-                "DarwinBoot HasBootArgToken",
+                verbose_old,
+                '  Verbose = HasBootArgToken (CommandLine, "-v") || HasBootArgToken (CommandLine, "vc-text=1");',
+                "DarwinBoot Verbose token check",
             )
-        _replace_once_idempotent(
-            darwinboot_c,
-            '  Verbose = (AsciiStrStr (CommandLine, "-v") != NULL) || (AsciiStrStr (CommandLine, "vc-text=1") != NULL);',
-            '  Verbose = HasBootArgToken (CommandLine, "-v") || HasBootArgToken (CommandLine, "vc-text=1");',
-            "DarwinBoot Verbose token check",
-        )
+        else:
+            print("NOTE: DarwinBoot.c has no Verbose AsciiStrStr line in this revision; skipping that patch")
 
     # 2. Export open-source DXE drivers from this repository into uefi-sheng
     drivers_dst = uefi_sheng / "Platforms/Xiaomi/shengPkg/Drivers"
