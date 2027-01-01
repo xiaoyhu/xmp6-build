@@ -17,22 +17,44 @@ jobs:
           xcode-select -p || true
           xcodebuild -version || true
           xcodebuild -showsdks || true
-      - name: Export MacOSX SDK
+      - name: Export MacOSX SDK with libc++ headers
         run: |
           set -e
           sdk=""
           for dev in $(ls -d /Applications/Xcode*.app/Contents/Developer 2>/dev/null | sort -V -r) "/Applications/Xcode.app/Contents/Developer"; do
             [ -d "$dev/Platforms/MacOSX.platform/Developer/SDKs" ] || continue
             cand=$(ls -d "$dev/Platforms/MacOSX.platform/Developer/SDKs"/MacOSX*.sdk 2>/dev/null | sort -V | tail -n 1 || true)
-            if [ -n "$cand" ]; then echo "found $cand in $dev"; sdk="$cand"; break; fi
+            if [ -n "$cand" ]; then sdk="$cand"; devdir="$dev"; echo "found $cand in $dev"; break; fi
           done
           if [ -z "$sdk" ]; then sdk=$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true); fi
           echo "chosen SDK: $sdk"
           [ -n "$sdk" ] && [ -d "$sdk" ]
-          ls "$sdk/usr/include" | head -5
           /usr/libexec/PlistBuddy -c 'Print :Version' "$sdk/SDKSettings.plist" || true
+          echo "== SDK c++ dir =="; ls -ld "$sdk/usr/include/c++" "$sdk/usr/include/c++/v1" 2>&1 | head -5 || true
+          cxx=""
+          for cand in \
+            "$devdir/Toolchains/XcodeDefault.xctoolchain/usr/include/c++/v1" \
+            "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/include/c++/v1" \
+            "/Library/Developer/CommandLineTools/usr/include/c++/v1"; do
+            if [ -d "$cand" ]; then cxx="$cand"; break; fi
+          done
+          if [ -z "$cxx" ]; then
+            cxx=$(find /Applications /Library/Developer -type d -path '*usr/include/c++/v1' 2>/dev/null | head -1 || true)
+          fi
+          echo "libc++ headers: $cxx"
+          [ -n "$cxx" ] || { echo "NO LIBC++ HEADERS"; exit 1; }
+          ls "$cxx" | head -8
+          rm -rf /tmp/sdkfull && mkdir -p /tmp/sdkfull
+          ditto "$sdk" /tmp/sdkfull
+          rm -rf /tmp/sdkfull/usr/include/c++
+          mkdir -p /tmp/sdkfull/usr/include/c++/v1
+          cp -R "$cxx"/. /tmp/sdkfull/usr/include/c++/v1/
+          echo "== verify =="
+          ls /tmp/sdkfull/usr/include/c++/v1 | head -8
+          test -f /tmp/sdkfull/usr/include/c++/v1/thread
+          test -d /tmp/sdkfull/usr/include
           mkdir -p out
-          tar -C "$sdk" -czf out/MacOSX.sdk.tar.gz .
+          tar -C /tmp/sdkfull -czf out/MacOSX.sdk.tar.gz .
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
