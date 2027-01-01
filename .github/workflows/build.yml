@@ -118,11 +118,48 @@ jobs:
           bash tools/fetch_robust.sh
           bash ./sheng-build doctor || true
 
+      - name: Prepare TianoCompress (edk2 BaseTools with submodules)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          mkdir -p "$WORKDIR/bin" "$WORKDIR/tools"
+          if [ ! -x "$WORKDIR/bin/TianoCompress" ]; then
+            rm -rf "$WORKDIR/tools/edk2-tiano"
+            git clone --depth 1 --recursive --shallow-submodules https://github.com/tianocore/edk2.git "$WORKDIR/tools/edk2-tiano"
+            make -C "$WORKDIR/tools/edk2-tiano/BaseTools/Source/C" -j "$(nproc)"
+            cp "$WORKDIR/tools/edk2-tiano/BaseTools/Source/C/bin/TianoCompress" "$WORKDIR/bin/TianoCompress"
+            cp "$WORKDIR/tools/edk2-tiano/BaseTools/Source/C/bin/VfrCompile" "$WORKDIR/bin/VfrCompile" 2>/dev/null || true
+            cp "$WORKDIR/tools/edk2-tiano/BaseTools/Source/C/bin/BrotliCompress" "$WORKDIR/bin/BrotliCompress" 2>/dev/null || true
+          fi
+          ls -l "$WORKDIR/bin/" | head -20
+          test -x "$WORKDIR/bin/TianoCompress"
+
+      - name: Restore toolchain cache
+        id: tc-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/unixnu-linux
+          key: unixnu-toolchain-${{ hashFiles('pins.toml', 'tooling/linux/setup_toolchain.sh') }}
+
+      - name: Prepare stock boot image
+        run: |
+          if [ -f inputs/stock_boot_b.img.gz ] && [ ! -f inputs/stock_boot.img ]; then
+            gunzip -c inputs/stock_boot_b.img.gz > inputs/stock_boot.img
+          fi
+          ls -la inputs/
+
       - name: Setup Linux toolchain (LLVM/clang + cctools ld64-956.6)
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
           bash ./sheng-build setup-toolchain
+
+      - name: Save toolchain cache
+        if: always() && steps.tc-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/unixnu-linux
+          key: unixnu-toolchain-${{ hashFiles('pins.toml', 'tooling/linux/setup_toolchain.sh') }}
 
       - name: Configure device profile (dualboot)
         run: |
