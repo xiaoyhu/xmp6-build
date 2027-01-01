@@ -71,6 +71,24 @@ jobs:
           sudo apt-get install -y --no-install-recommends lld-24 || echo "lld-24 unavailable; using distro lld"
           sudo python3 -m pip install --break-system-packages --quiet tomli-w || python3 -m pip install --user --break-system-packages --quiet tomli-w || true
           python3 -c "import tomli_w; print('tomli_w ready')"
+          sudo apt-get install -y --no-install-recommends glslc || echo "glslc package unavailable"
+          if ! command -v glslc >/dev/null 2>&1; then
+            cat > /tmp/glslc <<'GLSLCSHIM'
+          #!/usr/bin/env bash
+          out=""; src=""; env="vulkan1.0"
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -o) out="$2"; shift 2;;
+              --target-env=*) env="${1#*=}"; shift;;
+              -*) shift;;
+              *) src="$1"; shift;;
+            esac
+          done
+          exec /usr/bin/glslangValidator -V --target-env "$env" -o "$out" "$src"
+          GLSLCSHIM
+            sudo install -m 755 /tmp/glslc /usr/local/bin/glslc
+          fi
+          command -v glslc; glslc --version 2>&1 | head -1 || true; command -v spirv-val
           for t in llvm-config clang ninja cmake meson dtc fdtget fdtput mformat mcopy zstd aarch64-linux-gnu-gcc rustc; do
             command -v $t || echo "WARN missing $t"
           done
@@ -395,6 +413,8 @@ jobs:
             cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
             if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
           fi
+          python3 "$WORKDIR/src/UniXNU/scripts/gen-turnip-smoke-shaders.py"
+          ls -l "$WORKDIR/src/UniXNU/build/turnip-smoke/"
           bash ./sheng-build build gpu --macos-sdk /opt/macos-sdk/MacOSX.sdk
           ls -la "$WORKDIR/gpu-out" | head -20
 
