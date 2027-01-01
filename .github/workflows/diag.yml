@@ -1,0 +1,38 @@
+name: diag fetch
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Diagnose pinned commits
+        run: |
+          set +e
+          cd /tmp
+          echo "== ls-remote UniXNU =="
+          git ls-remote https://github.com/UniXNU/UniXNU.git | grep -E "d830d23|f383c9f" || echo "pinned not in ls-remote"
+          git ls-remote https://github.com/UniXNU/UniXNU.git | head -20
+          echo "== clone UniXNU =="
+          time git clone -q https://github.com/UniXNU/UniXNU.git ux 2>&1 | tail -2
+          cd ux
+          git log -1 --oneline
+          echo "== cat-file d830 =="
+          git cat-file -t d830d23b0d19c9322d906c21afeca1d6c54aeffe
+          echo "== try fetch sha =="
+          git fetch origin d830d23b0d19c9322d906c21afeca1d6c54aeffe 2>&1 | tail -2
+          git cat-file -t d830d23b0d19c9322d906c21afeca1d6c54aeffe
+          git checkout -q d830d23b0d19c9322d906c21afeca1d6c54aeffe 2>&1 | tail -2
+          git log -1 --oneline
+          echo "== search same message in main =="
+          git log --all --oneline --grep="ArmDTPlatform starts the calendar" | head -5
+          echo "== other pins =="
+          for r in "https://github.com/mccding/UniXNU-sheng.git cb28c7320913f7be4594d447c3f5886ba8ce4b81" "https://github.com/UniXNU/uefi-sheng.git 66421cb7bb5694843aec8de1ca3d1de4c20cca38"; do
+            set -- $r
+            echo "-- $1 $2"
+            git ls-remote $1 | grep $2 || echo "not in ls-remote"
+          done
