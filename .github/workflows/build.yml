@@ -368,6 +368,8 @@ jobs:
           cd "$WORKDIR/src/UniXNU"
           ./unixnu defconfig sheng_macos_defconfig -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
           ./unixnu fetch --os macos-27
+          ./unixnu tree -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
+          ls "$WORK/tree" | head -20
 
       - name: Build rootfs (SHNGROOT v2)
         if: inputs.rootfs_run_id == ''
