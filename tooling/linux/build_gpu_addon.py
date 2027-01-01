@@ -168,18 +168,32 @@ def build_gpu_and_audio(
         "-I", str(mesa_src / "include"), "-c", str(unixnu_core / "drivers/AdrenoMetal/bridge/RustPacBoundary.c"), "-o", str(pac_o),
     ], check=True)
 
+    pm4_o = out_dir / "AdrenoPM4.o"
+    if not pm4_o.is_file():
+        subprocess.run([
+            str(darwin_cc), "-O2", "-std=c11",
+            "-I", str(unixnu_core / "drivers/Adreno740"), "-I", str(unixnu_core / "kits/AdrenoPM4"),
+            "-I", str(mesa_src / "include"),
+            "-c", str(unixnu_core / "kits/AdrenoPM4/AdrenoPM4.c"), "-o", str(pm4_o),
+        ], check=True)
+
     metal_unstripped = out_dir / "NativeAdrenoMetal.unstripped"
     metal_map = out_dir / "NativeAdrenoMetal.map"
+    metal_sources = [
+        str(unixnu_core / "drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm"),
+        str(unixnu_core / "drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm"),
+    ]
+    abort_mm = unixnu_core / "drivers/AdrenoMetal/abort_reporter.mm"
+    if abort_mm.is_file():
+        metal_sources.append(str(abort_mm))
     subprocess.run([
         str(darwin_cxx), "-O2", "-g", "-Wall", "-Wextra", "-Werror", "-fstack-protector-strong",
         '-DNATIVE_METAL_BUILD_ID="linux-build"', "-std=c++17", "-fobjc-arc", "-Wno-deprecated-declarations", "-bundle",
         "-I", str(unixnu_core / "drivers/Adreno740"), "-I", str(unixnu_core / "kits/AdrenoPM4"),
         "-I", str(mesa_src / "include"), "-I", str(unixnu_core / "build/turnip-smoke"),
         "-x", "objective-c++",
-        str(unixnu_core / "drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm"),
-        str(unixnu_core / "drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm"),
-        str(unixnu_core / "drivers/AdrenoMetal/abort_reporter.mm"),
-        "-x", "none", str(out_dir / "AdrenoPM4.o"), str(pac_a), str(pac_o),
+        *metal_sources,
+        "-x", "none", str(pm4_o), str(pac_a), str(pac_o),
         f"-Wl,-map,{metal_map}", "-Wl,-dead_strip",
         "-lobjc", "-framework", "Foundation", "-framework", "Metal", "-framework", "IOSurface",
         "-F", str(macos_sdk / "System/Library/PrivateFrameworks"), "-framework", "IOGPU", "-framework", "IOKit",
