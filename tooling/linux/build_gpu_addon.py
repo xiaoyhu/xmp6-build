@@ -134,7 +134,7 @@ def build_gpu_and_audio(
         "-Dshared-glapi=disabled", "-Dxmlconfig=disabled", "-Dshader-cache=enabled",
         "-Dtools=", "-Dbuild-tests=false", "-Dvideo-codecs=", "-Dvulkan-layers=",
         "-Dlibunwind=disabled", "-Dlmsensors=disabled", "-Dvalgrind=disabled",
-        "-Dexpat=disabled", "-Dzstd=disabled", "-Dbuildtype=release", "-Db_ndebug=true", "-Dwrap_mode=nodownload",
+        "-Dexpat=disabled", "-Dzstd=disabled", "-Dbuildtype=release", "-Db_ndebug=true", "-Dwrap_mode=default",
     ], check=True)
     subprocess.run(["ninja", "-C", str(mesa_bld), "src/freedreno/vulkan/libvulkan_freedreno.dylib"], check=True)
 
