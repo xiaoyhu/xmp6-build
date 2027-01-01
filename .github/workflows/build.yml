@@ -206,7 +206,7 @@ jobs:
           export WORKDIR="$HOME/unixnu-sheng-build"
           rm -rf "$WORKDIR/mesa-work" "$WORKDIR/mesa.tar.gz"
           python3 - <<'PY'
-          import json, os, pathlib, subprocess, urllib.request
+          import json, os, pathlib, shutil, subprocess, time, urllib.request
           home = pathlib.Path(os.environ["HOME"])
           work = home / "unixnu-sheng-build"
           core = work / "src/UniXNU"
@@ -214,23 +214,40 @@ jobs:
           sha = pins["mesa"]["commit"]
           print("mesa pin", sha, "patches", len(pins["patches"]), flush=True)
           dest = work / "mesa-work"
-          dest.mkdir(parents=True, exist_ok=True)
           tar = work / "mesa.tar.gz"
           urls = [
               "https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+archive/%s.tar.gz" % sha,
               "https://gitlab.freedesktop.org/mesa/mesa/-/archive/%s/mesa-%s.tar.gz" % (sha, sha),
           ]
           ok = False
-          for u in urls:
-              try:
-                  print("downloading", u, flush=True)
-                  urllib.request.urlretrieve(u, str(tar))
-                  print("size", tar.stat().st_size, flush=True)
-                  subprocess.run(["tar", "-xzf", str(tar), "-C", str(dest)], check=True)
-                  ok = True
+          for attempt in range(3):
+              for u in urls:
+                  try:
+                      shutil.rmtree(dest, ignore_errors=True)
+                      dest.mkdir(parents=True, exist_ok=True)
+                      print("downloading (try %d)" % (attempt + 1), u, flush=True)
+                      req = urllib.request.Request(u, headers={"User-Agent": "curl/8"})
+                      with urllib.request.urlopen(req, timeout=120) as r, open(tar, "wb") as f:
+                          shutil.copyfileobj(r, f, 1024 * 1024)
+                      print("size", tar.stat().st_size, flush=True)
+                      subprocess.run(["tar", "-xzf", str(tar), "-C", str(dest)], check=True)
+                      if not (dest / "meson.build").is_file():
+                          subs = [q for q in dest.iterdir() if q.is_dir() and (q / "meson.build").is_file()]
+                          if subs:
+                              inner = subs[0]
+                              print("normalize nested dir", inner.name, flush=True)
+                              for q in list(inner.iterdir()):
+                                  shutil.move(str(q), str(dest / q.name))
+                              shutil.rmtree(inner, ignore_errors=True)
+                      if (dest / "meson.build").is_file():
+                          ok = True
+                          break
+                      print("no meson.build after extract", flush=True)
+                  except Exception as e:
+                      print("fail", u, repr(e), flush=True)
+              if ok:
                   break
-              except Exception as e:
-                  print("fail", u, repr(e), flush=True)
+              time.sleep(15)
           if not ok:
               raise SystemExit("mesa download failed")
           subprocess.run(["git", "-C", str(dest), "init", "-q"], check=True)
@@ -244,6 +261,8 @@ jobs:
                   print("CORE PATCH FAILED", rel, r.stderr[:400], flush=True)
                   failed.append(rel)
           print("core patches failed:", failed, flush=True)
+          if failed:
+              raise SystemExit("core mesa patches failed: %d" % len(failed))
           pending = sorted(pathlib.Path("patches/adreno-mesa").glob("*.patch"))
           for _ in range(4):
               nxt = []
