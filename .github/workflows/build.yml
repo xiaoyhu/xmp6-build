@@ -173,6 +173,66 @@ jobs:
           cat configs/device.local.toml
           ls -la out/resolved
 
+      - name: Prepare Mesa Turnip source (mesa-work)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          rm -rf "$WORKDIR/mesa-work" "$WORKDIR/mesa.tar.gz"
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, urllib.request
+          home = pathlib.Path(os.environ["HOME"])
+          work = home / "unixnu-sheng-build"
+          core = work / "src/UniXNU"
+          pins = json.loads((core / "scripts/data/adreno-compiler-inputs.json").read_text())
+          sha = pins["mesa"]["commit"]
+          print("mesa pin", sha, "patches", len(pins["patches"]), flush=True)
+          dest = work / "mesa-work"
+          dest.mkdir(parents=True, exist_ok=True)
+          tar = work / "mesa.tar.gz"
+          urls = [
+              "https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+archive/%s.tar.gz" % sha,
+              "https://gitlab.freedesktop.org/mesa/mesa/-/archive/%s/mesa-%s.tar.gz" % (sha, sha),
+          ]
+          ok = False
+          for u in urls:
+              try:
+                  print("downloading", u, flush=True)
+                  urllib.request.urlretrieve(u, str(tar))
+                  print("size", tar.stat().st_size, flush=True)
+                  subprocess.run(["tar", "-xzf", str(tar), "-C", str(dest)], check=True)
+                  ok = True
+                  break
+              except Exception as e:
+                  print("fail", u, repr(e), flush=True)
+          if not ok:
+              raise SystemExit("mesa download failed")
+          subprocess.run(["git", "-C", str(dest), "init", "-q"], check=True)
+          subprocess.run(["git", "-C", str(dest), "add", "-A"], check=True)
+          subprocess.run(["git", "-C", str(dest), "-c", "user.email=ci@ci", "-c", "user.name=ci", "commit", "-qm", sha], check=True)
+          failed = []
+          for rel in pins["patches"]:
+              pp = core / rel
+              r = subprocess.run(["git", "-C", str(dest), "apply", "--whitespace=nowarn", str(pp)], capture_output=True, text=True)
+              if r.returncode:
+                  print("CORE PATCH FAILED", rel, r.stderr[:400], flush=True)
+                  failed.append(rel)
+          print("core patches failed:", failed, flush=True)
+          pending = sorted(pathlib.Path("patches/adreno-mesa").glob("*.patch"))
+          for _ in range(4):
+              nxt = []
+              for pp in pending:
+                  r = subprocess.run(["git", "-C", str(dest), "apply", "--whitespace=nowarn", str(pp)], capture_output=True, text=True)
+                  if r.returncode:
+                      nxt.append(pp)
+                  else:
+                      print("applied extra", pp.name, flush=True)
+              if len(nxt) == len(pending):
+                  break
+              pending = nxt
+          for pp in pending:
+              print("EXTRA PATCH FAILED", pp.name, flush=True)
+          print("mesa-work ready:", len(list(dest.glob("meson.build"))), flush=True)
+          PY
+
       - name: Build all (rootfs, GPU, UEFI, kernel, selector)
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
