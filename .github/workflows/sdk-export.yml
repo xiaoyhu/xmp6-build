@@ -1,0 +1,41 @@
+name: sdk export static
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Probe Xcode and SDKs
+        run: |
+          set -x
+          ls /Applications | grep -i xcode || true
+          xcode-select -p || true
+          xcodebuild -version || true
+          xcodebuild -showsdks || true
+      - name: Export MacOSX SDK
+        run: |
+          set -e
+          sdk=""
+          for dev in $(ls -d /Applications/Xcode*.app/Contents/Developer 2>/dev/null | sort -V -r) "/Applications/Xcode.app/Contents/Developer"; do
+            [ -d "$dev/Platforms/MacOSX.platform/Developer/SDKs" ] || continue
+            cand=$(ls -d "$dev/Platforms/MacOSX.platform/Developer/SDKs"/MacOSX*.sdk 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$cand" ]; then echo "found $cand in $dev"; sdk="$cand"; break; fi
+          done
+          if [ -z "$sdk" ]; then sdk=$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true); fi
+          echo "chosen SDK: $sdk"
+          [ -n "$sdk" ] && [ -d "$sdk" ]
+          ls "$sdk/usr/include" | head -5
+          /usr/libexec/PlistBuddy -c 'Print :Version' "$sdk/SDKSettings.plist" || true
+          mkdir -p out
+          tar -C "$sdk" -czf out/MacOSX.sdk.tar.gz .
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MacOSX-sdk
+          path: out/MacOSX.sdk.tar.gz
+          retention-days: 30
