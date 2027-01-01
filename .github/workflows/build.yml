@@ -101,11 +101,16 @@ jobs:
       - name: Unpack SDK
         run: |
           ls -la /tmp/sdk-dl
-          sudo mkdir -p /opt/macos-sdk/MacOSX.sdk
-          find /tmp/sdk-dl -maxdepth 2 -name '*.tar.gz' -o -name '*.tgz' | head
-          tar -xzf /tmp/sdk-dl/MacOSX.sdk.tar.gz -C /opt/macos-sdk/MacOSX.sdk 2>/dev/null || tar -xzf "$(find /tmp/sdk-dl -name '*.tar.gz' | head -1)" -C /opt/macos-sdk/MacOSX.sdk
+          rm -rf /tmp/sdk-x && mkdir -p /tmp/sdk-x
+          tar -xzf /tmp/sdk-dl/MacOSX.sdk.tar.gz -C /tmp/sdk-x --warning=no-unknown-keyword || tar -xzf /tmp/sdk-dl/MacOSX.sdk.tar.gz -C /tmp/sdk-x
+          ls /tmp/sdk-x | head
+          test -d /tmp/sdk-x/usr/include
+          sudo rm -rf /opt/macos-sdk && sudo mkdir -p /opt/macos-sdk && sudo mv /tmp/sdk-x /opt/macos-sdk/MacOSX.sdk
+          sudo chmod -R a+rX /opt/macos-sdk
           ls /opt/macos-sdk/MacOSX.sdk | head
           test -d /opt/macos-sdk/MacOSX.sdk/usr/include
+          ls /opt/macos-sdk/MacOSX.sdk/System/Library/Frameworks 2>/dev/null | head -5
+          du -sh /opt/macos-sdk/MacOSX.sdk
 
       - name: Fetch pinned sources
         run: |
