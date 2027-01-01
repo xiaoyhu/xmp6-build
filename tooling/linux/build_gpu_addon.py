@@ -83,12 +83,12 @@ def render_meson_cross_file(*, darwin_cc: Path, darwin_cxx: Path, llvm_bin: Path
         "needs_exe_wrapper = true",
         "",
         "[built-in options]",
-        f"c_args = ['-target', 'arm64e-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
-        f"cpp_args = ['-target', 'arm64e-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
-        f"objc_args = ['-target', 'arm64e-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
-        f"c_link_args = ['-target', 'arm64e-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
-        f"cpp_link_args = ['-target', 'arm64e-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
-        f"objc_link_args = ['-target', 'arm64e-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
+        f"c_args = ['-target', 'arm64-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
+        f"cpp_args = ['-target', 'arm64-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
+        f"objc_args = ['-target', 'arm64-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
+        f"c_link_args = ['-target', 'arm64-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
+        f"cpp_link_args = ['-target', 'arm64-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
+        f"objc_link_args = ['-target', 'arm64-apple-macos27.0', '-isysroot', '{macos_sdk}', '-fstack-protector-strong']",
         "",
     ])
 
