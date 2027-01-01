@@ -123,6 +123,11 @@ def _apply_git_patch_idempotent(repo_dir: Path, patch_file: Path) -> None:
 
 
 def patch_sheng_board(device_dir: Path, resolved: dict, core_dir: Path | None = None) -> None:
+    # Idempotent: board patches are line-based against the stock board.toml, while the merged
+    # override is serialized back with tomli_w, so only run the whole sequence once per workspace.
+    marker = device_dir / ".xmp6-patched"
+    if marker.exists():
+        return
     # 1. Apply default board patches cleanly
     for patch_file in sorted((REPO_ROOT / "patches/board").glob("*.patch")):
         _apply_git_patch_idempotent(device_dir, patch_file)
@@ -207,6 +212,7 @@ def patch_sheng_board(device_dir: Path, resolved: dict, core_dir: Path | None = 
         if not orig_backup.exists():
             shutil.copyfile(board_path, orig_backup)
         write_text_lf(board_path, tomli_w.dumps(merged))
+    marker.write_text("1\n", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
