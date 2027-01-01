@@ -1,0 +1,45 @@
+name: gpu link probe
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Probe compilers and linkers
+        run: |
+          set -x
+          ls -d /usr/lib/llvm-* 2>/dev/null || true
+          ls /usr/lib/llvm-*/bin/ld64.lld /usr/lib/llvm-*/bin/clang++ 2>/dev/null || true
+          command -v ld64.lld ld64.lld-24 ld64.lld-22 ld64.lld-21 clang++ clang++-21 clang++-22 lld 2>/dev/null || true
+          apt-cache policy lld-24 lld-23 lld-22 lld-21 lld 2>&1 | head -30 || true
+      - name: Reproduce link with clang/lld combos
+        run: |
+          cat > /tmp/t.cpp <<'EOF'
+          extern "C" void f1() {}
+          extern "C" void f2() {}
+          extern "C" void f3() {}
+          struct Entry { const char *name; void *fn; };
+          __attribute__((used)) extern "C" const Entry tbl[] = {
+            {"a", (void*)&f1}, {"b", (void*)&f2}, {"c", (void*)&f3},
+          };
+          extern "C" void* get(int i) { return tbl[i].fn; }
+          EOF
+          for target in arm64e-apple-macos27.0 arm64-apple-macos27.0; do
+            for cv in 21 22; do
+              CXX=/usr/lib/llvm-$cv/bin/clang++
+              [ -x "$CXX" ] || CXX=$(command -v clang++-$cv) || continue
+              for lv in 21 22; do
+                LLD=/usr/lib/llvm-$lv/bin/ld64.lld
+                [ -x "$LLD" ] || LLD=$(command -v ld64.lld-$lv) || continue
+                rm -f /tmp/t.o /tmp/t.dylib
+                echo "=== clang$cv + lld$lv target=$target ==="
+                "$CXX" -target $target -fPIC -c /tmp/t.cpp -o /tmp/t.o || { echo "COMPILE FAIL"; continue; }
+                "$LLD" -arch "${target%%-*}" -platform_version macos 27.0 27.0 -dylib -o /tmp/t.dylib /tmp/t.o && echo "LINK OK" || echo "LINK FAIL"
+              done
+            done
+          done
