@@ -55,7 +55,8 @@ jobs:
             xz-utils libssl-dev zlib1g-dev libbsd-dev uuid-dev llvm-dev libclang-dev \
             device-tree-compiler cmake clang lld mtools meson zstd gcc-aarch64-linux-gnu \
             git patch flex bison bzip2 cpio rsync curl wget ca-certificates tcsh unifdef bc file unzip
-          sudo apt-get install -y --no-install-recommends llvm lld-24 || echo "lld-24 unavailable; using distro lld"
+          sudo apt-get install -y --no-install-recommends acpica-tools llvm || echo "acpica/llvm extra install issue"
+          sudo apt-get install -y --no-install-recommends lld-24 || echo "lld-24 unavailable; using distro lld"
           for t in llvm-config clang ninja cmake meson dtc fdtget fdtput mformat mcopy zstd aarch64-linux-gnu-gcc rustc; do
             command -v $t || echo "WARN missing $t"
           done
