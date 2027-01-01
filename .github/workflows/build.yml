@@ -62,6 +62,8 @@ jobs:
             git patch flex bison bzip2 cpio rsync curl wget ca-certificates tcsh unifdef bc file unzip
           sudo apt-get install -y --no-install-recommends acpica-tools llvm || echo "acpica/llvm extra install issue"
           sudo apt-get install -y --no-install-recommends lld-24 || echo "lld-24 unavailable; using distro lld"
+          sudo python3 -m pip install --break-system-packages --quiet tomli-w || python3 -m pip install --user --break-system-packages --quiet tomli-w || true
+          python3 -c "import tomli_w; print('tomli_w ready')"
           for t in llvm-config clang ninja cmake meson dtc fdtget fdtput mformat mcopy zstd aarch64-linux-gnu-gcc rustc; do
             command -v $t || echo "WARN missing $t"
           done
