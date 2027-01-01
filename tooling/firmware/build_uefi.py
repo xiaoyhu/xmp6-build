@@ -93,7 +93,7 @@ def build_uefi(
         kernel_tools=None,
         kernelcache=None,
         skip_prelink=False,
-        skip_preflight=True,
+        skip_preflight=False,
         kernel=None,
         kernel_arg=None,
         boot_menu_theme=None,
