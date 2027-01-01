@@ -32,6 +32,9 @@ permissions:
   contents: read
   actions: read
 
+env:
+  MACOS_SDK: /opt/macos-sdk/MacOSX.sdk
+
 concurrency:
   group: xmp6-build
   cancel-in-progress: false
@@ -120,6 +123,10 @@ jobs:
           test -d /opt/macos-sdk/MacOSX.sdk/usr/include
           ls /opt/macos-sdk/MacOSX.sdk/System/Library/Frameworks 2>/dev/null | head -5
           du -sh /opt/macos-sdk/MacOSX.sdk
+          test -f /opt/macos-sdk/MacOSX.sdk/usr/include/c++/v1/thread
+          mkdir -p "$HOME/unixnu-sheng-build/sdk"
+          ln -sfn /opt/macos-sdk/MacOSX.sdk "$HOME/unixnu-sheng-build/sdk/MacOSX.sdk"
+          ls -l "$HOME/unixnu-sheng-build/sdk"
 
       - name: Fetch pinned sources
         run: |
