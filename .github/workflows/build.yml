@@ -443,7 +443,7 @@ jobs:
           curl -fsSL -o /tmp/uefiextract.zip https://github.com/LongSoft/UEFITool/releases/download/A76/UEFIExtract_NE_A76_x64_linux.zip
           rm -rf /tmp/uefiextract && mkdir -p /tmp/uefiextract && unzip -oq /tmp/uefiextract.zip -d /tmp/uefiextract
           ls -la /tmp/uefiextract
-          BIN="$(find /tmp/uefiextract -maxdepth 1 -type f -name 'UEFIExtract*' | head -1)"
+          BIN="$(find /tmp/uefiextract -maxdepth 1 -type f | head -1)"
           install -m 755 "$BIN" "$WORK/tree/build/tools/uefiextract/uefiextract"
           "$WORK/tree/build/tools/uefiextract/uefiextract" -h 2>&1 | head -2 || true
           bash ./sheng-build build uefi --macos-sdk /opt/macos-sdk/MacOSX.sdk
