@@ -23,6 +23,10 @@ on:
         description: optional 'stock' to pack boot.img from inputs/stock_boot.img
         default: ''
         type: string
+      rootfs_run_id:
+        description: optional run id whose rootfs-zst artifact should be reused (skips rootfs build)
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -54,6 +58,7 @@ jobs:
             build-essential pkg-config ninja-build python3 python3-dev python3-pip python-is-python3 \
             xz-utils libssl-dev zlib1g-dev libbsd-dev uuid-dev llvm-dev libclang-dev \
             device-tree-compiler cmake clang lld mtools meson zstd gcc-aarch64-linux-gnu \
+            glslang-tools spirv-tools python3-mako python3-yaml python3-ply python3-packaging \
             git patch flex bison bzip2 cpio rsync curl wget ca-certificates tcsh unifdef bc file unzip
           sudo apt-get install -y --no-install-recommends acpica-tools llvm || echo "acpica/llvm extra install issue"
           sudo apt-get install -y --no-install-recommends lld-24 || echo "lld-24 unavailable; using distro lld"
@@ -178,6 +183,22 @@ jobs:
           cat configs/device.local.toml
           ls -la out/resolved
 
+      - name: Apply board patches (identity / kernel args / LBA)
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, sys
+          sys.path.insert(0, os.getcwd())
+          from tooling.config.resolve_profile import resolve_profile
+          from tooling.linux.patch_unixnu_linux import patch_unixnu_core, patch_sheng_board
+          work = pathlib.Path(os.environ["HOME"]) / "unixnu-sheng-build"
+          core = work / "src/UniXNU"
+          dev = work / "src/UniXNU-sheng"
+          res = resolve_profile()
+          patch_unixnu_core(core)
+          patch_sheng_board(dev, res, core_dir=core)
+          print("patched core+board", res["storage"]["macos_first_lba"], res["storage"]["macos_last_lba"], res["storage"]["data_gib"])
+          PY
+
       - name: Prepare Mesa Turnip source (mesa-work)
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
@@ -238,7 +259,33 @@ jobs:
           print("mesa-work ready:", len(list(dest.glob("meson.build"))), flush=True)
           PY
 
-      - name: Build all (rootfs, GPU, UEFI, kernel, selector)
+      - name: Download rootfs-zst artifact
+        if: inputs.rootfs_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: rootfs-zst
+          path: /tmp/rootfs-in
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.rootfs_run_id }}
+
+      - name: Decompress cached rootfs image
+        if: inputs.rootfs_run_id != ''
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          WORK="$WORKDIR/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
+          ls -la /tmp/rootfs-in
+          find /tmp/rootfs-in -name '*.zst' -maxdepth 2
+          ZST="$(find /tmp/rootfs-in -name '*.zst' | head -1)"
+          mkdir -p "$WORK/userdata"
+          zstd -d -T0 -f "$ZST" -o "$WORK/userdata/userdata-root.img"
+          ls -la "$WORK/userdata/userdata-root.img"
+          cd "$WORKDIR/src/UniXNU"
+          ./unixnu defconfig sheng_macos_defconfig -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
+          ./unixnu fetch --os macos-27
+
+      - name: Build rootfs (SHNGROOT v2)
+        if: inputs.rootfs_run_id == ''
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
@@ -249,18 +296,91 @@ jobs:
             cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
             if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
           fi
-          echo "ld64 wrapper: $WORKDIR/bin/ld64.lld -> $(cat $WORKDIR/bin/ld64.lld 2>/dev/null | tail -1)"
-          UEFI_FD="$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
-          EXTRA=""
-          if [ "${{ inputs.stock_boot }}" = "stock" ] && [ -f inputs/stock_boot.img ]; then
-            EXTRA="--stock-boot inputs/stock_boot.img --uefi-payload $UEFI_FD -o out/boot-dualboot.img"
-          fi
-          bash ./sheng-build build all \
+          bash ./sheng-build build rootfs \
             --macos-sdk /opt/macos-sdk/MacOSX.sdk \
-            --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr" \
-            $EXTRA
-          echo "=== done build ==="
-          find "$WORKDIR/src/UniXNU/out" -maxdepth 5 -type f -printf '%s %p\n' | sort -rn | head -30
+            --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr"
+          find "$WORKDIR/src/UniXNU/out" -maxdepth 5 -type f -printf '%s %p\n' | sort -rn | head -20
+
+      - name: Compress rootfs for reuse
+        if: success() && inputs.rootfs_run_id == ''
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          WORK="$WORKDIR/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
+          mkdir -p "$WORKDIR/rootfs-cache"
+          zstd -T0 -3 -f "$WORK/userdata/userdata-root.img" -o "$WORKDIR/rootfs-cache/userdata-root.img.zst"
+          ls -la "$WORKDIR/rootfs-cache"
+
+      - name: Upload rootfs cache artifact
+        if: success() && inputs.rootfs_run_id == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-zst
+          path: /home/runner/unixnu-sheng-build/rootfs-cache/userdata-root.img.zst
+          compression-level: 0
+          retention-days: 5
+
+      - name: Build GPU add-on (Mesa Turnip + NativeAdrenoMetal + Audio)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
+          if [ ! -x "$WORKDIR/bin/ld64.lld" ] || ! "$WORKDIR/bin/ld64.lld" --version >/dev/null 2>&1; then
+            cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
+            if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
+          fi
+          bash ./sheng-build build gpu --macos-sdk /opt/macos-sdk/MacOSX.sdk
+          ls -la "$WORKDIR/gpu-out" | head -20
+
+      - name: Build UEFI firmware
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
+          if [ ! -x "$WORKDIR/bin/ld64.lld" ] || ! "$WORKDIR/bin/ld64.lld" --version >/dev/null 2>&1; then
+            cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
+            if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
+          fi
+          bash ./sheng-build build uefi --macos-sdk /opt/macos-sdk/MacOSX.sdk
+          ls -la "$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/" | head
+
+      - name: Build XNU kernel + payload
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
+          if [ ! -x "$WORKDIR/bin/ld64.lld" ] || ! "$WORKDIR/bin/ld64.lld" --version >/dev/null 2>&1; then
+            cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
+            if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
+          fi
+          bash ./sheng-build build kernel \
+            --macos-sdk /opt/macos-sdk/MacOSX.sdk \
+            --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr"
+          find "$WORKDIR/src/UniXNU/out" -maxdepth 6 -type f -printf '%s %p\n' | sort -rn | head -25
+
+      - name: Build selector + pack boot.img
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
+          if [ ! -x "$WORKDIR/bin/ld64.lld" ] || ! "$WORKDIR/bin/ld64.lld" --version >/dev/null 2>&1; then
+            cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
+            if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
+          fi
+          UEFI_FD="$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          if [ "${{ inputs.stock_boot }}" = "stock" ] && [ -f inputs/stock_boot.img ]; then
+            bash ./sheng-build build triboot --stock-boot inputs/stock_boot.img --uefi-payload "$UEFI_FD" -o out/boot-dualboot.img
+          else
+            bash ./sheng-build build selector
+          fi
+          ls -la out/ 2>/dev/null || true
 
       - name: Stage ESP
         if: success()
