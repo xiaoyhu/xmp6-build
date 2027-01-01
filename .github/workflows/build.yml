@@ -55,6 +55,7 @@ jobs:
             xz-utils libssl-dev zlib1g-dev libbsd-dev uuid-dev llvm-dev libclang-dev \
             device-tree-compiler cmake clang lld mtools meson zstd gcc-aarch64-linux-gnu \
             git patch flex bison bzip2 cpio rsync curl wget ca-certificates tcsh unifdef bc file unzip
+          sudo apt-get install -y --no-install-recommends llvm lld-24 || echo "lld-24 unavailable; using distro lld"
           for t in llvm-config clang ninja cmake meson dtc fdtget fdtput mformat mcopy zstd aarch64-linux-gnu-gcc rustc; do
             command -v $t || echo "WARN missing $t"
           done
@@ -151,6 +152,9 @@ jobs:
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
           bash ./sheng-build setup-toolchain
 
       - name: Save toolchain cache
@@ -237,6 +241,14 @@ jobs:
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
+          export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
+          [ -n "$USER_LLVM_BIN" ] || export USER_LLVM_BIN=/usr/bin
+          echo "USER_LLVM_BIN=$USER_LLVM_BIN"
+          if [ ! -x "$WORKDIR/bin/ld64.lld" ] || ! "$WORKDIR/bin/ld64.lld" --version >/dev/null 2>&1; then
+            cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
+            if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
+          fi
+          echo "ld64 wrapper: $WORKDIR/bin/ld64.lld -> $(cat $WORKDIR/bin/ld64.lld 2>/dev/null | tail -1)"
           UEFI_FD="$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
           EXTRA=""
           if [ "${{ inputs.stock_boot }}" = "stock" ] && [ -f inputs/stock_boot.img ]; then
