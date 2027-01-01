@@ -115,8 +115,8 @@ jobs:
       - name: Fetch pinned sources
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
-          bash ./sheng-build fetch
-          du -sh $WORKDIR/src/*
+          bash tools/fetch_robust.sh
+          bash ./sheng-build doctor || true
 
       - name: Setup Linux toolchain (LLVM/clang + cctools ld64-956.6)
         run: |
