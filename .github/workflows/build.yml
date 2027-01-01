@@ -451,6 +451,19 @@ jobs:
 
       - name: Build XNU kernel + payload
         run: |
+          cd "$HOME/unixnu-sheng-build/src/UniXNU"
+          git fetch -q origin f383c9fad229bee0e9b2161fd05c6eaf78bc858e
+          git checkout -q --force f383c9fad229bee0e9b2161fd05c6eaf78bc858e
+          git submodule update --init --recursive --jobs 4 || true
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import os, pathlib, sys
+          sys.path.insert(0, os.getcwd())
+          from tooling.linux.patch_unixnu_linux import patch_unixnu_core
+          core = pathlib.Path(os.environ["HOME"]) / "unixnu-sheng-build/src/UniXNU"
+          patch_unixnu_core(core)
+          print("re-patched core on f383c9f")
+          PY
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
           export USER_LLVM_BIN="$(for d in /usr/lib/llvm-24/bin /usr/lib/llvm-23/bin /usr/lib/llvm-22/bin /usr/lib/llvm-21/bin /usr/lib/llvm-20/bin; do [ -x "$d/clang" ] && echo "$d" && break; done)"
