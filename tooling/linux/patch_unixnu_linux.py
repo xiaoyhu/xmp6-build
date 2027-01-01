@@ -194,9 +194,19 @@ def patch_sheng_board(device_dir: Path, resolved: dict, core_dir: Path | None = 
         merged = deep_merge_dicts(board_tbl, override_tbl)
         import json as _json
         write_text_lf(device_dir / ".resolved-board.json", _json.dumps(merged, indent=2) + "\n")
-        # Append clean explicit override block at EOF of board.toml (TOML last-key-wins on tables is tricky,
-        # so copy board.override.toml alongside for unixnu build scripts / explicit profile apply).
         shutil.copyfile(paths["board_override"], device_dir / "board.override.toml")
+        # UniXNU reads only device/board.toml; write the merged configuration back so the
+        # per-unit identity, kernel args, data_gib and GPT [userdata] LBA span actually apply.
+        try:
+            import tomli_w
+        except ModuleNotFoundError:
+            import subprocess as _sp
+            _sp.run([sys.executable, "-m", "pip", "install", "--quiet", "--break-system-packages", "tomli-w"], check=True)
+            import tomli_w
+        orig_backup = device_dir / "board.toml.orig"
+        if not orig_backup.exists():
+            shutil.copyfile(board_path, orig_backup)
+        write_text_lf(board_path, tomli_w.dumps(merged))
 
 
 def main(argv: list[str] | None = None) -> int:
