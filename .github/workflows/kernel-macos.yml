@@ -39,15 +39,16 @@ jobs:
           clang --version | head -1
           df -h /
 
-      - name: Ensure llvm-objcopy present (build-sheng-source-storage needs it)
+      - name: Install macOS host tools (llvm, lld, dtc, mtools, unifdef)
         run: |
-          if ! command -v llvm-objcopy >/dev/null 2>&1; then
-            brew install llvm || true
-            if [ -x "$(brew --prefix llvm)/bin/llvm-objcopy" ]; then
-              echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
-            fi
-          fi
-          command -v llvm-objcopy || echo "llvm-objcopy STILL MISSING"
+          brew install llvm lld dtc mtools unifdef cmake ninja 2>&1 | tail -8 || true
+          for d in "$(brew --prefix llvm 2>/dev/null)/bin" "$(brew --prefix lld 2>/dev/null)/bin"; do
+            [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
+          done
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
+          for t in llvm-objcopy llvm-nm llvm-objdump ld64.lld ld.lld dtc mtools unifdef; do
+            printf '%-14s %s\n' "$t" "$(command -v $t || echo MISSING)"
+          done
 
       - name: Fetch pinned sources
         run: |
