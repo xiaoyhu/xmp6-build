@@ -138,6 +138,16 @@ jobs:
           PY
           patch --version | head -1
 
+      - name: Seed vendor firmware (nanosic MCU_Upgrade.bin + mirror entries)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          DEV="$WORKDIR/src/UniXNU-sheng"
+          mkdir -p "$DEV/.cache/firmware/nanosic"
+          cp -f "$GITHUB_WORKSPACE/inputs/MCU_Upgrade.bin" "$DEV/.cache/firmware/nanosic/MCU_Upgrade.bin"
+          sha256sum "$DEV/.cache/firmware/nanosic/MCU_Upgrade.bin" || shasum -a 256 "$DEV/.cache/firmware/nanosic/MCU_Upgrade.bin"
+          (cd "$DEV" && python3 scripts/extract-files.py) || echo "extract-files.py partial (mirror unreachable?)"
+          ls -la "$DEV/.cache/firmware/nanosic"
+
       - name: Build XNU kernel (Apple clang)
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
