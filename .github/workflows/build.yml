@@ -494,6 +494,8 @@ jobs:
             cand="$(command -v ld64.lld-24 || command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1)"
             if [ -n "$cand" ]; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$cand" > "$WORKDIR/bin/ld64.lld"; chmod +x "$WORKDIR/bin/ld64.lld"; fi
           fi
+          export CROSS_EXTRA_FLAGS="-fptrauth-function-pointer-type-discrimination -mllvm -disable-atexit-based-global-dtor-lowering -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1"
+          echo "CROSS_EXTRA_FLAGS=$CROSS_EXTRA_FLAGS"
           bash ./sheng-build build kernel \
             --macos-sdk /opt/macos-sdk/MacOSX.sdk \
             --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr"
