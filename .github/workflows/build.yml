@@ -497,6 +497,23 @@ jobs:
           else:
               print("WARN: CROSS_EXTRA_FLAGS pattern not found in kernel.py")
           print("re-patched core on f383c9f + fuzz fallback")
+          compat = core / "patches/xnu/zz-linux-ptrauth-null-compat.patch"
+          if not compat.is_file():
+              old_line = '#define OS_PTRAUTH_SIGNED_PTR_AUTH_NULL(type) __ptrauth(ptrauth_key_process_independent_data, 1, ptrauth_string_discriminator(type), "authenticates-null-values")'
+              new_line = '#define OS_PTRAUTH_SIGNED_PTR_AUTH_NULL(type) __ptrauth(ptrauth_key_process_independent_data, 1, ptrauth_string_discriminator(type))'
+              hunk = "\n".join([
+                  " #include <ptrauth.h>",
+                  " #define OS_PTRAUTH_SIGNED_PTR(type) __ptrauth(ptrauth_key_process_independent_data, 1, ptrauth_string_discriminator(type))",
+                  "-" + old_line,
+                  "+" + new_line,
+                  " #define OS_PTRAUTH_DISCRIMINATOR(str) ptrauth_string_discriminator(str)",
+                  " #define __ptrauth_only",
+              ])
+              parts = []
+              for rel in ("libkern/os/base.h", "iokit/IOKit/IOCircularDataQueueImplementation.h"):
+                  parts.append(f"diff --git a/{rel} b/{rel}\n--- a/{rel}\n+++ b/{rel}\n@@ -354,6 +354,6 @@\n{hunk}\n")
+              compat.write_text("".join(parts))
+              print("wrote ptrauth compat patch")
           PY
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
