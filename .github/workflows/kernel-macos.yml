@@ -220,11 +220,12 @@ jobs:
           [ -f inputs/stock_boot.img ] || gzip -dc inputs/stock_boot_b.img.gz > inputs/stock_boot.img || cp inputs/stock_boot_b.img inputs/stock_boot.img
           FV="$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
           test -f "$FV"
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
           make -C firmware/selector \
-            AARCH64_CC="$(xcrun -f clang) -target aarch64-none-elf" \
-            AARCH64_LD="$(xcrun -f ld 2>/dev/null || echo ld) -arch arm64" \
-            AARCH64_OBJCOPY="$(xcrun -f llvm-objcopy 2>/dev/null || echo llvm-objcopy)" \
-            AARCH64_OBJDUMP="$(xcrun -f llvm-objdump 2>/dev/null || echo llvm-objdump)" || echo "SELECTOR_BUILD_FAILED"
+            AARCH64_CC="$(brew --prefix llvm)/bin/clang --target=aarch64-none-elf" \
+            AARCH64_LD="$(brew --prefix lld)/bin/ld.lld" \
+            AARCH64_OBJCOPY="$(brew --prefix llvm)/bin/llvm-objcopy" \
+            AARCH64_OBJDUMP="$(brew --prefix llvm)/bin/llvm-objdump" || echo "SELECTOR_BUILD_FAILED"
           ls -la firmware/selector/build 2>/dev/null || true
           if [ -f firmware/selector/build/selector.bin ]; then
             bash ./sheng-build build triboot --stock-boot inputs/stock_boot.img --uefi-payload "$FV" -o out/boot-dualboot.img
