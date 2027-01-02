@@ -148,6 +148,18 @@ jobs:
           (cd "$DEV" && python3 scripts/extract-files.py) || echo "extract-files.py partial (mirror unreachable?)"
           ls -la "$DEV/.cache/firmware/nanosic"
 
+      - name: Prefetch Ath12kWifi sources (visible log, 3 retries)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          DEV="$WORKDIR/src/UniXNU-sheng"
+          chmod +x "$DEV/drivers/Ath12kWifi/tools/fetch-sources.sh" 2>/dev/null || true
+          for n in 1 2 3; do
+            echo "--- fetch-sources attempt $n"
+            if bash "$DEV/drivers/Ath12kWifi/tools/fetch-sources.sh"; then echo "ATH12K_FETCH_OK"; break; fi
+            echo "ath12k fetch attempt $n failed"; sleep 10; rm -rf "$DEV/drivers/Ath12kWifi/deps"
+          done
+          ls -la "$DEV/drivers/Ath12kWifi/deps" 2>/dev/null || true
+
       - name: Build XNU kernel (Apple clang)
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
