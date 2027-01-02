@@ -526,6 +526,13 @@ jobs:
           fi
           export CROSS_EXTRA_FLAGS="-fptrauth-function-pointer-type-discrimination -mllvm -disable-atexit-based-global-dtor-lowering -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1"
           echo "CROSS_EXTRA_FLAGS=$CROSS_EXTRA_FLAGS"
+          # Linux clang only accepts up to 3 __ptrauth args; strip Apple's 4th "authenticates-null-values"
+          # from every header copy (SDK, fakeroot framework headers, xnu-work checkout, feeds).
+          nfix=0
+          while IFS= read -r hf; do
+            sed -i 's/, "authenticates-null-values"//g' "$hf" && nfix=$((nfix+1))
+          done < <(grep -rlI 'authenticates-null-values' "$WORKDIR/src/UniXNU/out" /opt/macos-sdk/MacOSX.sdk 2>/dev/null | sort -u)
+          echo "ptrauth compat headers patched: $nfix"
           bash ./sheng-build build kernel \
             --macos-sdk /opt/macos-sdk/MacOSX.sdk \
             --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr"
