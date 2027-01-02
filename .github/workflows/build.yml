@@ -31,6 +31,10 @@ on:
         description: '1 = do not restore rootfs cache (GPU-only retry)'
         default: ''
         type: string
+      skip_kernel:
+        description: '1 = stop after GPU/UEFI and publish intermediate artifacts (hybrid: kernel from macOS)'
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -449,7 +453,21 @@ jobs:
           bash ./sheng-build build uefi --macos-sdk /opt/macos-sdk/MacOSX.sdk
           ls -la "$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/" | head
 
+      - name: Publish GPU + UEFI intermediates (for macOS kernel hybrid)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmp6-intermediate
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: ignore
+          path: |
+            /home/runner/unixnu-sheng-build/gpu-out/**
+            /home/runner/unixnu-sheng-build/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/**
+
       - name: Build XNU kernel + payload
+        if: inputs.skip_kernel != '1'
         run: |
           cd "$HOME/unixnu-sheng-build/src/UniXNU"
           git fetch -q origin f383c9fad229bee0e9b2161fd05c6eaf78bc858e
@@ -549,6 +567,7 @@ jobs:
           find "$WORKDIR/src/UniXNU/out" -maxdepth 6 -type f -printf '%s %p\n' | sort -rn | head -25
 
       - name: Build selector + pack boot.img
+        if: success() && inputs.skip_kernel != '1'
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
