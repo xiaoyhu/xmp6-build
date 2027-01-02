@@ -119,8 +119,15 @@ def _apply_git_patch_idempotent(repo_dir: Path, patch_file: Path) -> None:
     )
     if rev.returncode == 0:
         return
-    # Fallback: GNU patch with fuzz (newer device pins shifted some context); if still not
-    # applicable log and continue so a newer board package is not blocked by an old fork patch.
+    # Fallback 1: 3-way merge against the blob hashes recorded in the patch (device repo keeps history).
+    tw = subprocess.run(
+        ["git", "-c", "safe.directory=*", "-C", str(repo_dir), "apply", "--3way", "--whitespace=nowarn", str(patch_file)],
+        capture_output=True, text=True,
+    )
+    if tw.returncode == 0:
+        print(f"board patch {patch_file.name} applied with 3-way merge", flush=True)
+        return
+    # Fallback 2: GNU patch with fuzz; if still not applicable log and continue.
     fb = subprocess.run(
         ["patch", "-d", str(repo_dir), "-p1", "--forward", "--fuzz=3", "--batch", "-i", str(patch_file)],
         capture_output=True, text=True,
