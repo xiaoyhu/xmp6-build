@@ -39,6 +39,16 @@ jobs:
           clang --version | head -1
           df -h /
 
+      - name: Ensure llvm-objcopy present (build-sheng-source-storage needs it)
+        run: |
+          if ! command -v llvm-objcopy >/dev/null 2>&1; then
+            brew install llvm || true
+            if [ -x "$(brew --prefix llvm)/bin/llvm-objcopy" ]; then
+              echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+            fi
+          fi
+          command -v llvm-objcopy || echo "llvm-objcopy STILL MISSING"
+
       - name: Fetch pinned sources
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
