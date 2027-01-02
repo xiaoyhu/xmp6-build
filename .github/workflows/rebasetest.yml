@@ -1,0 +1,39 @@
+name: board patch rebase probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone device repo and test 3-way apply
+        run: |
+          git clone -q https://github.com/mccding/UniXNU-sheng.git /tmp/dev
+          cd /tmp/dev
+          git fetch -q origin 1dea4c6533b7d178e31292dac2dd1970ceebf487 cb28c7320913f7be4594d447c3f5886ba8ce4b81
+          git checkout -q -f 1dea4c6533b7d178e31292dac2dd1970ceebf487
+          git config user.email t@t && git config user.name t
+          for p in 03-smc-standin 04-power-thermal-cpufreq-battery 05-boot-watchdog-vmm-hide-and-campo 06-wifi-events-rodata-and-wifip2pd-grant 07-lid-hall-gate 08-board-storage-appex; do
+            echo "===== $p"
+            if git apply --3way --whitespace=nowarn "$GITHUB_WORKSPACE/patches/board/$p.patch" 2>&1; then
+              if [ -n "$(git ls-files -u)" ]; then
+                echo "RESULT $p CONFLICT"
+                git ls-files -u | awk '{print $4}' | sort -u
+                git checkout --theirs -- . 2>/dev/null || true
+                git add -A
+              else
+                echo "RESULT $p APPLIED"
+              fi
+            else
+              echo "RESULT $p APPLYFAIL"
+            fi
+            git add -A >/dev/null 2>&1
+            git commit -q -m "apply $p" || true
+          done
+          echo "---- unresolved/conflict markers left:"
+          git grep -l '^<<<<<<<' | head -20 || true
+          git diff cb28c7320913f7be4594d447c3f5886ba8ce4b81 1dea4c6533b7d178e31292dac2dd1970ceebf487 --stat | tail -3
+          echo PROBE_DONE
