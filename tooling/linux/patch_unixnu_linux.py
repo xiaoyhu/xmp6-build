@@ -119,24 +119,15 @@ def _apply_git_patch_idempotent(repo_dir: Path, patch_file: Path) -> None:
     )
     if rev.returncode == 0:
         return
-    # Fallback 1: 3-way merge against the blob hashes recorded in the patch (device repo keeps history).
-    tw = subprocess.run(
-        ["git", "-c", "safe.directory=*", "-C", str(repo_dir), "apply", "--3way", "--whitespace=nowarn", str(patch_file)],
-        capture_output=True, text=True,
-    )
-    if tw.returncode == 0:
-        print(f"board patch {patch_file.name} applied with 3-way merge", flush=True)
-        return
-    # Fallback 2: GNU patch with fuzz; if still not applicable log and continue.
-    fb = subprocess.run(
-        ["patch", "-d", str(repo_dir), "-p1", "--forward", "--fuzz=3", "--batch", "-i", str(patch_file)],
-        capture_output=True, text=True,
-    )
-    if fb.returncode == 0:
+    # Fallback: fuzz apply, but only after a clean dry-run so a failing patch never leaves
+    # half-modified files behind (a previous version corrupted board.toml this way).
+    base = ["patch", "-d", str(repo_dir), "-p1", "--forward", "--fuzz=3", "--batch", "-i", str(patch_file)]
+    dr = subprocess.run([*base, "--dry-run"], capture_output=True, text=True)
+    if dr.returncode == 0:
+        subprocess.run(base, capture_output=True, text=True, check=True)
         print(f"board patch {patch_file.name} applied with fuzz", flush=True)
         return
-    print(f"WARN: board patch {patch_file.name} not applicable on this device pin, skipping: "
-          f"{fb.stderr.strip().splitlines()[-1] if fb.stderr.strip() else ''}", flush=True)
+    print(f"WARN: board patch {patch_file.name} not applicable on this device pin, skipping", flush=True)
 
 
 def patch_sheng_board(device_dir: Path, resolved: dict, core_dir: Path | None = None) -> None:
