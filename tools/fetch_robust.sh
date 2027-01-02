@@ -39,7 +39,7 @@ fetch_repo() {
   git submodule status --recursive | head -40
 }
 fetch_repo UniXNU        https://github.com/UniXNU/UniXNU.git        d830d23b0d19c9322d906c21afeca1d6c54aeffe
-fetch_repo UniXNU-sheng  https://github.com/mccding/UniXNU-sheng.git cb28c7320913f7be4594d447c3f5886ba8ce4b81
+fetch_repo UniXNU-sheng  https://github.com/mccding/UniXNU-sheng.git 1dea4c6533b7d178e31292dac2dd1970ceebf487
 fetch_repo uefi-sheng    https://github.com/UniXNU/uefi-sheng.git    66421cb7bb5694843aec8de1ca3d1de4c20cca38
 echo "== fetch complete =="
 for d in "$WORKDIR"/src/*; do echo "$(du -sh "$d")"; done
