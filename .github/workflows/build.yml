@@ -483,6 +483,19 @@ jobs:
               src = src.replace(oldline, replacement, 1)
               src = src + "\n# kernel: gnu-patch-fuzz\n"
               pp.write_text(src)
+          kp = core / "scripts/unixnu/kernel.py"
+          ksrc = kp.read_text()
+          short = "'CROSS_EXTRA_FLAGS': '-mllvm -disable-atexit-based-global-dtor-lowering',"
+          full = ("'CROSS_EXTRA_FLAGS': '-fptrauth-function-pointer-type-discrimination "
+                  "-mllvm -disable-atexit-based-global-dtor-lowering "
+                  "-D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1',")
+          if short in ksrc:
+              kp.write_text(ksrc.replace(short, full, 1))
+              print("kernel.py CROSS_EXTRA_FLAGS upgraded")
+          elif full in ksrc:
+              print("kernel.py CROSS_EXTRA_FLAGS already full")
+          else:
+              print("WARN: CROSS_EXTRA_FLAGS pattern not found in kernel.py")
           print("re-patched core on f383c9f + fuzz fallback")
           PY
           export WORKDIR="$HOME/unixnu-sheng-build"
