@@ -526,16 +526,26 @@ jobs:
           fi
           export CROSS_EXTRA_FLAGS="-fptrauth-function-pointer-type-discrimination -mllvm -disable-atexit-based-global-dtor-lowering -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1"
           echo "CROSS_EXTRA_FLAGS=$CROSS_EXTRA_FLAGS"
-          # Linux clang only accepts up to 3 __ptrauth args; strip Apple's 4th "authenticates-null-values"
-          # from every header copy (SDK, fakeroot framework headers, xnu-work checkout, feeds).
-          nfix=0
-          while IFS= read -r hf; do
-            sed -i 's/, "authenticates-null-values"//g' "$hf" && nfix=$((nfix+1))
-          done < <(grep -rlI 'authenticates-null-values' "$WORKDIR/src/UniXNU/out" /opt/macos-sdk/MacOSX.sdk 2>/dev/null | sort -u)
-          echo "ptrauth compat headers patched: $nfix"
+          # Linux clang only accepts up to 3 __ptrauth args; strip Apple's 4th "authenticates-null-values".
+          # The kernel bootstrap regenerates fakeroot headers from the xnu-work git checkout mid-build,
+          # so keep patching in the background until the build finishes.
+          TCACHE="$WORKDIR/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache"
+          patch_ptrauth_headers() {
+            for hf in $(grep -rlI --include='base.h' --include='*.h' 'OS_PTRAUTH_SIGNED_PTR_AUTH_NULL.*authenticates-null-values' \
+                        "$TCACHE" /opt/macos-sdk/MacOSX.sdk 2>/dev/null); do
+              sed -i '/OS_PTRAUTH_SIGNED_PTR_AUTH_NULL/s/, "authenticates-null-values"//' "$hf" 2>/dev/null \
+                && echo "ptrauth header patched: ${hf#$WORKDIR/}"
+            done
+          }
+          patch_ptrauth_headers
+          ( while true; do sleep 1; patch_ptrauth_headers; done ) &
+          HDR_PATCHER=$!
+          trap 'kill $HDR_PATCHER 2>/dev/null || true' EXIT
           bash ./sheng-build build kernel \
             --macos-sdk /opt/macos-sdk/MacOSX.sdk \
             --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr"
+          kill $HDR_PATCHER 2>/dev/null || true
+          patch_ptrauth_headers
           find "$WORKDIR/src/UniXNU/out" -maxdepth 6 -type f -printf '%s %p\n' | sort -rn | head -25
 
       - name: Build selector + pack boot.img
