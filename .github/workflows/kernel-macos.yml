@@ -7,6 +7,10 @@ on:
         description: run id holding the rootfs-zst artifact
         default: '53153887007'
         type: string
+      linux_run_id:
+        description: run id holding xmp6-intermediate (gpu-out + UEFI FV) for hybrid payload/pack
+        default: ''
+        type: string
       ram_gb:
         default: '12'
         type: string
@@ -130,6 +134,78 @@ jobs:
           ./unixnu build kernel -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
           find out -maxdepth 9 -name 'mach_kernel*' -o -maxdepth 9 -name 'kernel.macho*' | head -20
 
+      - name: Download Linux GPU + UEFI intermediates
+        if: inputs.linux_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: xmp6-intermediate
+          path: /tmp/interm
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.linux_run_id }}
+
+      - name: Build payload with native kernel (seal + ADT + payload.img)
+        if: inputs.linux_run_id != ''
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          cp -R /tmp/interm/* "$WORKDIR/" 2>/dev/null || true
+          ls -la "$WORKDIR/gpu-out" | head
+          ls -la "$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV" 2>/dev/null | head
+          cd "$WORKDIR/src/UniXNU"
+          KM="$(find out -name 'kernel.macho' | head -1)"
+          echo "kernel.macho=$KM"
+          test -f "$KM"
+          python3 "$WORKDIR/src/UniXNU/scripts/seal-source-crypto-kernel.py" "$KM"
+          ID="$(cd "$GITHUB_WORKSPACE" && python3 -c 'import sys; sys.path.insert(0, "."); from tooling.config.resolve_profile import resolve_profile; print(resolve_profile()["identity"]["unique_chip_id"])')"
+          echo "unique_chip_id=$ID"
+          ./unixnu build payload -D "$WORKDIR/src/UniXNU-sheng" --os macos-27 \
+            --uefi "$WORKDIR/src/uefi-sheng" \
+            --unique-chip-id "$ID" \
+            --data-ramdisk "$GITHUB_WORKSPACE/inputs/data.dbr" \
+            --gpu-addon "$WORKDIR/gpu-out/kernel.macho.gpuaddon" \
+            --owner-trust-cache "$WORKDIR/gpu-out/kernel.macho.trustcache"
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import os, pathlib, sys
+          sys.path.insert(0, os.getcwd())
+          from tooling.config.resolve_profile import resolve_profile
+          from tooling.linux.build_kernel import stamp_adt_with_profile
+          home = pathlib.Path(os.environ["HOME"])
+          adt = next(home.glob("unixnu-sheng-build/src/UniXNU/out/**/kernel.macho.adt"), None)
+          if adt is None:
+              print("no kernel.macho.adt; skipping stamp")
+          else:
+              stamp_adt_with_profile(adt, adt, resolved=resolve_profile())
+              print("stamped", adt)
+          PY
+
+      - name: Pack boot-dualboot.img (selector + UEFI + native kernel)
+        if: inputs.linux_run_id != ''
+        continue-on-error: true
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          [ -f inputs/stock_boot.img ] || gzip -dc inputs/stock_boot_b.img.gz > inputs/stock_boot.img || cp inputs/stock_boot_b.img inputs/stock_boot.img
+          FV="$WORKDIR/src/uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          test -f "$FV"
+          make -C firmware/selector \
+            AARCH64_CC="$(xcrun -f clang) -target aarch64-none-elf" \
+            AARCH64_LD="$(xcrun -f ld 2>/dev/null || echo ld) -arch arm64" \
+            AARCH64_OBJCOPY="$(xcrun -f llvm-objcopy 2>/dev/null || echo llvm-objcopy)" \
+            AARCH64_OBJDUMP="$(xcrun -f llvm-objdump 2>/dev/null || echo llvm-objdump)" || echo "SELECTOR_BUILD_FAILED"
+          ls -la firmware/selector/build 2>/dev/null || true
+          if [ -f firmware/selector/build/selector.bin ]; then
+            bash ./sheng-build build triboot --stock-boot inputs/stock_boot.img --uefi-payload "$FV" -o out/boot-dualboot.img
+          fi
+          ls -la out 2>/dev/null || true
+
+      - name: Stage ESP
+        if: success()
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          WORK="$WORKDIR/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
+          bash ./sheng-build stage-esp --esp-root out/esp-staging --payloads-src "$WORK/payload/stage/EFI/UniXNU/Payloads" || true
+          find out/esp-staging -type f 2>/dev/null | sort | head -40
+
       - name: Collect kernel outputs
         if: always()
         run: |
@@ -137,6 +213,10 @@ jobs:
           find "$HOME/unixnu-sheng-build/src/UniXNU/out" -maxdepth 9 \
             \( -name 'mach_kernel*' -o -name 'kernel.macho*' -o -name '*.adt' \) \
             -size +1M -exec cp -v {} "$GITHUB_WORKSPACE/mac-kernel-out/" \; 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/mac-kernel-out" || true
+          cp -v "$HOME/unixnu-sheng-build/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/payload/payload.img" "$GITHUB_WORKSPACE/mac-kernel-out/" 2>/dev/null || true
+          cp -v "$GITHUB_WORKSPACE/out/boot-dualboot.img" "$GITHUB_WORKSPACE/mac-kernel-out/" 2>/dev/null || true
+          if [ -d "$GITHUB_WORKSPACE/out/esp-staging" ]; then tar -C "$GITHUB_WORKSPACE/out" -czf "$GITHUB_WORKSPACE/mac-kernel-out/esp-staging.tar.gz" esp-staging; fi
           ls -la "$GITHUB_WORKSPACE/mac-kernel-out" || true
 
       - name: Upload kernel outputs
