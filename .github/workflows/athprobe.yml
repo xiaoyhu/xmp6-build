@@ -1,0 +1,20 @@
+name: ath12k fetch probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch ath12k sources
+        run: |
+          set -x
+          git clone -q --depth 1 https://github.com/UniXNU/Ath12kWifi.git /tmp/ath
+          cd /tmp/ath
+          git fetch -q origin 61c3fac122ccfdc54c4adc70eae93c545918928c || true
+          git checkout -q 61c3fac122ccfdc54c4adc70eae93c545918928c || true
+          python3 tools/fetch-sources.py 2>&1 | tail -40 || echo "FETCH_FAILED rc=$?"
+          ls -la deps 2>/dev/null || true
+          grep -n "https\|url" tools/source-lock.json | head -20
