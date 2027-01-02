@@ -89,6 +89,40 @@ jobs:
           ./unixnu tree -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
           ls "$WORK/tree" | head -20
 
+      - name: Pin core for kernel + add GNU patch fuzz fallback
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          cd "$WORKDIR/src/UniXNU"
+          git fetch -q origin f383c9fad229bee0e9b2161fd05c6eaf78bc858e
+          git checkout -q --force f383c9fad229bee0e9b2161fd05c6eaf78bc858e
+          git submodule update --init --recursive --jobs 4 || true
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import os, pathlib
+          core = pathlib.Path(os.environ["HOME"]) / "unixnu-sheng-build/src/UniXNU"
+          pp = core / "scripts/unixnu/patches.py"
+          src = pp.read_text()
+          if "kernel: gnu-patch-fuzz" not in src:
+              oldline = "                    git(work, 'apply', str(path))\n"
+              assert oldline in src, "patches.py layout changed"
+              replacement = (
+                  "                    try:\n"
+                  "                        git(work, 'apply', str(path))\n"
+                  "                    except Exception:\n"
+                  "                        import subprocess as _sp\n"
+                  "                        log('kernel: gnu-patch-fuzz fallback for ' + path.name)\n"
+                  "                        rr = _sp.run(['patch', '-d', str(work), '-p1', '--forward', '--fuzz=3', '--batch', '-i', str(path)], capture_output=True, text=True)\n"
+                  "                        log((rr.stdout or '')[-1500:])\n"
+                  "                        if rr.returncode != 0:\n"
+                  "                            log((rr.stderr or '')[-1500:])\n"
+                  "                            raise\n"
+              )
+              src = src.replace(oldline, replacement, 1) + "\n# kernel: gnu-patch-fuzz\n"
+              pp.write_text(src)
+              print("patches.py fuzz fallback injected")
+          PY
+          patch --version | head -1
+
       - name: Build XNU kernel (Apple clang)
         run: |
           export WORKDIR="$HOME/unixnu-sheng-build"
