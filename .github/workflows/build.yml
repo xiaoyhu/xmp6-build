@@ -462,7 +462,28 @@ jobs:
           from tooling.linux.patch_unixnu_linux import patch_unixnu_core
           core = pathlib.Path(os.environ["HOME"]) / "unixnu-sheng-build/src/UniXNU"
           patch_unixnu_core(core)
-          print("re-patched core on f383c9f")
+          pp = core / "scripts/unixnu/patches.py"
+          src = pp.read_text()
+          marker = "kernel: gnu-patch-fuzz"
+          if marker not in src:
+              oldline = "                    git(work, 'apply', str(path))\n"
+              assert oldline in src, "patches.py layout changed"
+              replacement = (
+                  "                    try://n"
+                  "                        git(work, 'apply', str(path))\n"
+                  "                    except Exception://n"
+                  "                        import subprocess as _sp\n"
+                  "                        log('kernel: gnu-patch-fuzz fallback for ' + path.name)\n"
+                  "                        rr = _sp.run(['patch', '-d', str(work), '-p1', '--forward', '--fuzz=3', '--batch', '-i', str(path)], capture_output=True, text=True)\n"
+                  "                        log((rr.stdout or '')[-1500:])\n"
+                  "                        if rr.returncode != 0:\n"
+                  "                            log((rr.stderr or '')[-1500:])\n"
+                  "                            raise\n"
+              )
+              src = src.replace(oldline, replacement, 1)
+              src = src + "\n# kernel: gnu-patch-fuzz\n"
+              pp.write_text(src)
+          print("re-patched core on f383c9f + fuzz fallback")
           PY
           export WORKDIR="$HOME/unixnu-sheng-build"
           export JOBS=$(nproc)
