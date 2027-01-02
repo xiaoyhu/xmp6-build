@@ -1,0 +1,116 @@
+name: xmp6 kernel (macos-26 native, fallback)
+
+on:
+  workflow_dispatch:
+    inputs:
+      rootfs_run_id:
+        description: run id holding the rootfs-zst artifact
+        default: '53153887007'
+        type: string
+      ram_gb:
+        default: '12'
+        type: string
+      data_gib:
+        default: '108'
+        type: string
+      macos_first_lba:
+        default: '30452480'
+        type: string
+      macos_last_lba:
+        default: '64006911'
+        type: string
+
+jobs:
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Host info
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --show-sdk-path
+          clang --version | head -1
+          df -h /
+
+      - name: Fetch pinned sources
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          bash tools/fetch_robust.sh
+          cp -f tools/macho-self-bind-weak-imports.py "$WORKDIR/src/UniXNU/scripts/macho-self-bind-weak-imports.py"
+
+      - name: Configure device profile (dualboot)
+        run: |
+          bash ./sheng-build config init --random-identity \
+            --ram-gb ${{ inputs.ram_gb }} --storage-mode dualboot \
+            --macos-first-lba ${{ inputs.macos_first_lba }} \
+            --macos-last-lba ${{ inputs.macos_last_lba }} \
+            --data-gib ${{ inputs.data_gib }} --force
+          bash ./sheng-build config validate
+          bash ./sheng-build config resolve
+
+      - name: Apply board patches (identity / kernel args / LBA)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          python3 - <<'PY'
+          import os, pathlib, sys
+          sys.path.insert(0, os.getcwd())
+          from tooling.config.resolve_profile import resolve_profile
+          from tooling.linux.patch_unixnu_linux import patch_sheng_board
+          core = pathlib.Path(os.environ["WORKDIR"]) / "src/UniXNU"
+          dev = pathlib.Path(os.environ["WORKDIR"]) / "src/UniXNU-sheng"
+          res = resolve_profile()
+          patch_sheng_board(dev, res, core_dir=core)
+          print("board patched", res["storage"]["macos_first_lba"], res["storage"]["macos_last_lba"])
+          PY
+
+      - name: Download rootfs-zst artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: rootfs-zst
+          path: /tmp/rootfs-in
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.rootfs_run_id }}
+
+      - name: Decompress rootfs + prepare tree
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          WORK="$WORKDIR/src/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
+          ZST="$(find /tmp/rootfs-in -name '*.zst' | head -1)"
+          mkdir -p "$WORK/userdata"
+          zstd -d -T0 -f "$ZST" -o "$WORK/userdata/userdata-root.img"
+          ls -la "$WORK/userdata/userdata-root.img"
+          cd "$WORKDIR/src/UniXNU"
+          ./unixnu defconfig sheng_macos_defconfig -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
+          ./unixnu fetch --os macos-27
+          ./unixnu tree -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
+          ls "$WORK/tree" | head -20
+
+      - name: Build XNU kernel (Apple clang)
+        run: |
+          export WORKDIR="$HOME/unixnu-sheng-build"
+          cd "$WORKDIR/src/UniXNU"
+          ./unixnu build kernel -D "$WORKDIR/src/UniXNU-sheng" --os macos-27
+          find out -maxdepth 9 -name 'mach_kernel*' -o -maxdepth 9 -name 'kernel.macho*' | head -20
+
+      - name: Collect kernel outputs
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/mac-kernel-out"
+          find "$HOME/unixnu-sheng-build/src/UniXNU/out" -maxdepth 9 \
+            \( -name 'mach_kernel*' -o -name 'kernel.macho*' -o -name '*.adt' \) \
+            -size +1M -exec cp -v {} "$GITHUB_WORKSPACE/mac-kernel-out/" \; 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/mac-kernel-out" || true
+
+      - name: Upload kernel outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-kernel-out
+          path: ${{ github.workspace }}/mac-kernel-out
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 5
