@@ -18,11 +18,21 @@ jobs:
           df -h /
           sysctl -n hw.ncpu hw.memsize
           which brew || true
-          which python3 git cmake ninja ldid 2>/dev/null || true
+          which python3 git cmake ninja 2>/dev/null || true
           python3 --version
       - name: ptrauth 4-arg support test
         run: |
-          cat > /tmp/pt.c <<'EOF'
+          cat > /tmp/pt.c <<'PTEOF'
+          #include <ptrauth.h>
           #define M(type) __ptrauth(ptrauth_key_process_independent_data, 1, ptrauth_string_discriminator(type), "authenticates-null-values")
-          void *p __attribute__((used)) = 0;
-          int main(void){ return 0; }
+          struct s { void *q; };
+          struct s g;
+          PTEOF
+          echo "--- default clang ---"
+          clang --version | head -1
+          echo "--- arm64e 4-arg ---"
+          clang -target arm64e-apple-macos26.0 -c /tmp/pt.c -o /tmp/pt.o && echo APPLE_PTRAUTH4_OK || echo APPLE_PTRAUTH4_FAIL
+      - name: rust check
+        run: |
+          which cargo || true
+          rustc --version || true
