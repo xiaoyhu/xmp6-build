@@ -469,9 +469,9 @@ jobs:
               oldline = "                    git(work, 'apply', str(path))\n"
               assert oldline in src, "patches.py layout changed"
               replacement = (
-                  "                    try://n"
+                  "                    try:\n"
                   "                        git(work, 'apply', str(path))\n"
-                  "                    except Exception://n"
+                  "                    except Exception:\n"
                   "                        import subprocess as _sp\n"
                   "                        log('kernel: gnu-patch-fuzz fallback for ' + path.name)\n"
                   "                        rr = _sp.run(['patch', '-d', str(work), '-p1', '--forward', '--fuzz=3', '--batch', '-i', str(path)], capture_output=True, text=True)\n"
